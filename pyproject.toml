@@ -5,18 +5,20 @@ build-backend = "hatchling.build"
 [project]
 name = "chemperium"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 license = {file = "LICENSE"}
-description = "Chemperium package"
+description = "Deep learning for molecular property prediction with message-passing neural networks"
 dependencies = [
     "rdkit",
     "pandas",
     "scikit-learn",
-    "numpy",
+    "numpy>=2",
     "tqdm",
-    "tensorflow<=2.15",
-    "keras<3.0",
+    "torch",
     "scipy",
+    "optuna",
+    "safetensors",
+    "joblib",
 ]
 authors = [
     {name = "Maarten R. Dobbelaere", email = "mrodobbe.dobbelaere@ugent.be"},
@@ -24,23 +26,35 @@ authors = [
 
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "Intended Audience :: Developers",
-    "Topic :: Software Development :: Build Tools",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dynamic = ["version"]
 
 [project.urls]
 source = "https://github.com/mrodobbe/chemperium"
 tracker = "https://github.com/mrodobbe/chemperium/issues"
-# documentation = "https://chemperium.readthedocs.io"
+documentation = "https://chemperium.readthedocs.io"
+
+[project.scripts]
+chemperium-train = "chemperium.cli:train_cli"
+chemperium-test = "chemperium.cli:test_cli"
+chemperium-hpo = "chemperium.cli:hpo_cli"
+chemperium-distill = "chemperium.cli:distill_cli"
+chemperium-distill-hpo = "chemperium.cli:distill_hpo_cli"
+chemperium-predict = "chemperium.cli:predict_cli"
+chemperium-representation = "chemperium.cli:representation_cli"
+chemperium-oof = "chemperium.cli:oof_cli"
 
 [project.optional-dependencies]
 test = [
@@ -50,6 +64,23 @@ test = [
     "pytest-cov",
     "tox",
     "genbadge[coverage]",
+]
+llm = [
+    "sentence-transformers",
+]
+doc = [
+    "sphinx>=7.0.0,<8.0.0",
+    "sphinx-rtd-theme>=2.0.0",
+    "myst-parser>=2.0.0",
+    "sphinx-autodoc-typehints>=1.25.0",
+    "sphinx-copybutton>=0.5.0",
+]
+plot = [
+    "matplotlib",
+]
+wandb = [
+    "wandb>=0.16",
+    "optuna-integration[wandb]",
 ]
 
 [tool.hatch.version]

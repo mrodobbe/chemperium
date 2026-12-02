@@ -1,3 +1,9 @@
+"""Public training API for Chemperium models.
+
+Provides the main train() function for training MPNN and FFN models on
+molecular property prediction tasks.
+"""
+
 from typing import Union, List, Dict, Any
 from chemperium.data.load_test_data import TestInputArguments
 from chemperium.data.load_data import DataLoader, input_checker
@@ -9,12 +15,38 @@ def train(input_file: str,
           save_dir: str,
           input_args: Union[None, Dict[str, Any]] = None) -> None:
     """
-    Train custom message-passing neural networks
-    :param input_file: string with the location of the csv file with input data
-    :param prop: comma-separated string or list of strings with target property/ies.
-    :param save_dir: folder to store data
-    :param input_args: dictionary with input arguments. See inp.py for complete overview
-    :return:
+    Train MPNN models from scratch.
+
+    Main entry point for training new models on molecular property data.
+
+    Args:
+        input_file (str): Path to CSV file with training data. Must contain
+            'smiles' column and property columns.
+        prop (Union[str, List[str]]): Target property name(s) to predict.
+            Can be comma-separated string or list.
+        save_dir (str): Directory to save trained models and results.
+        input_args (Union[None, Dict[str, Any]], optional): Configuration
+            overrides. See inp.py for all options.
+
+    Note:
+        The function will automatically:
+        - Create save directory if needed
+        - Detect transfer learning if transfer_file provided
+        - Enable ensemble if outer_folds > 1
+        - Run external test if test_file provided
+
+    Example:
+        >>> # Single property
+        >>> train("data.csv", "logp", "./logp_model/")
+        >>>
+        >>> # Multiple properties with custom settings
+        >>> config = {
+        ...     "epochs": 500,
+        ...     "batch": 64,
+        ...     "ensemble": True,
+        ...     "outer_folds": 5
+        ... }
+        >>> train("data.csv", ["bp", "mp"], "./thermo_model/", config)
     """
 
     inputs = TestInputArguments()
@@ -32,16 +64,19 @@ def train(input_file: str,
     setattr(inputs, "property", prop)
     setattr(inputs, "save_dir", save_dir)
 
-    if inputs.transfer_file is not "":
+    if inputs.transfer_file != "":
         inputs.transfer = True
 
-    if inputs.test_file is not "":
+    if inputs.test_file != "":
         inputs.test = True
 
     if inputs.outer_folds > 1:
         inputs.ensemble = True
 
     input_checker(inputs.save_dir)
+    from chemperium.utils.safe_io import save_config_json
+    save_config_json(inputs, inputs.save_dir, None)
+
     dl = DataLoader(inputs)
     if inputs.transfer:
         run_transfer(dl, inputs)

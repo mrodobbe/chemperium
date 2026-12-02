@@ -1,97 +1,74 @@
-"""Sphinx configuration."""
-
-# This file is execfile()d with the current directory set to its containing dir.
-#
-# This file only contains a selection of the most common options. For a full
-# list see the documentation:
-# https://www.sphinx-doc.org/en/master/usage/configuration.html
-#
-# All configuration values have a default; values that are commented out
-# serve to show the default.
+"""Sphinx configuration for the chemperium documentation."""
 
 import os
-import shutil
 import sys
-from importlib.metadata import metadata
+from pathlib import Path
 
-# -- Path setup
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "_ext"))
+# Build against the source tree when the package is not installed (e.g. a plain sphinx-build in a checkout).
+sys.path.insert(0, str(HERE.parents[1] / "src"))
+os.environ.setdefault("COLUMNS", "100")  # stable width for the generated --help text
 
-__location__ = os.path.dirname(__file__)
+from chemperium import __version__  # noqa: E402
 
-# If extensions (or modules to document with autodoc) are in another directory,
-# add these directories to sys.path here. If the directory is relative to the
-# documentation root, use os.path.abspath to make it absolute, like shown here.
-sys.path.insert(0, os.path.join(__location__, "../../src"))
-
-# -- Run sphinx-apidoc
-# This hack is necessary since RTD does not issue `sphinx-apidoc` before running
-# `sphinx-build -b html . _build/html`. See Issue:
-# https://github.com/readthedocs/readthedocs.org/issues/1139
-# DON'T FORGET: Check the box "Install your project inside a virtualenv
-# Additionally it helps us to avoid running apidoc manually
-
-try:  # for Sphinx >= 1.7
-    from sphinx.ext import apidoc
-except ImportError:
-    from sphinx import apidoc
-
-output_dir = os.path.join(__location__, "api")
-print(output_dir)
-module_dir = os.path.join(__location__, "../../src/chemperium")
-# try:
-#     shutil.rmtree(output_dir)
-# except FileNotFoundError:
-#     pass
-
-try:
-    import sphinx
-    cmd_line = f"sphinx-apidoc --implicit-namespaces -f -o {output_dir} {module_dir}"
-
-    args = cmd_line.split(" ")
-    if tuple(sphinx.__version__.split(".")) >= ("1", "7"):
-        # This is a rudimentary parse_version to avoid external dependencies
-        args = args[1:]
-
-    args = ['--implicit-namespaces', '-f', '-o',
-            'C:\\Users\\mrodobbe\\OneDrive - UGent\\Documents\\Research\\chemperium\\docs\\source\\api',
-            'C:\\Users\\mrodobbe\\OneDrive - UGent\\Documents\\Research\\chemperium\\docs\\source\\../../src/chemperium']
-    apidoc.main(args)
-except Exception as e:
-    print(f"Running `sphinx-apidoc` failed!\n{e}")
-
-# Configuration file for the Sphinx documentation builder.
-#
-# For the full list of built-in configuration values, see the documentation:
-# https://www.sphinx-doc.org/en/master/usage/configuration.html
-
-# -- Project information -----------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
-
-project = 'chemperium'
-copyright = '2024, Maarten R. Dobbelaere'
-author = 'Maarten R. Dobbelaere'
-release = '0.0.1'
-
-# -- General configuration ---------------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
+project = "chemperium"
+author = "Maarten R. Dobbelaere"
+copyright = "2026, Maarten R. Dobbelaere"
+version = release = __version__
 
 extensions = [
     "myst_parser",
-    "sphinx_copybutton",
     "sphinx.ext.autodoc",
-    # "sphinx.ext.intersphinx",
+    "sphinx.ext.autosummary",
+    "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
+    "sphinx.ext.intersphinx",
+    "sphinx_autodoc_typehints",
+    "sphinx_copybutton",
+    "cli_help",
 ]
 
+source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
+exclude_patterns = ["_build"]
 templates_path = ["_templates"]
 
-exclude_patterns = [
-    "Thumbs.db",
-    ".DS_Store",
-    ".ipynb_checkpoints",
+myst_enable_extensions = ["colon_fence", "deflist"]
+myst_heading_anchors = 3
+
+# --- API reference -----------------------------------------------------------
+autosummary_generate = True
+autosummary_imported_members = False
+autodoc_default_options = {"members": True, "show-inheritance": True}
+autodoc_member_order = "bysource"
+autodoc_typehints = "description"
+# Optional extras: the reference builds without them.
+autodoc_mock_imports = [
+    "matplotlib",
+    "sentence_transformers",
+    "wandb",
+    "optuna_integration",
 ]
+napoleon_google_docstring = True
+napoleon_numpy_docstring = False
+typehints_fully_qualified = False
+always_document_param_types = False
 
-# -- Options for HTML output
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "numpy": ("https://numpy.org/doc/stable/", None),
+    "pandas": ("https://pandas.pydata.org/docs/", None),
+}
 
+# Docstrings were written for readers of the source and are not all valid reST; report them in
+# the build log instead of failing the build.
+suppress_warnings = ["autosummary.import_cycle"]
+
+# --- HTML ----------------------------------------------------------------------
 html_theme = "sphinx_rtd_theme"
-html_static_path = ["_static"]
+html_title = f"chemperium {release}"
+html_show_sourcelink = False
+
+# --- PDF (Read the Docs builds it from LaTeX) -----------------------------------
+latex_engine = "xelatex"
+latex_documents = [("index", "chemperium.tex", "chemperium documentation", author, "manual")]

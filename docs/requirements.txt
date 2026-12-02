@@ -1,0 +1,9 @@
+# Read the Docs build. CPU-only PyTorch keeps the install small; the package itself is installed after this file.
+# Versions tested on 2026-11-04 (Python 3.12, warning-free build).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+sphinx==7.4.7
+sphinx-rtd-theme==3.1.0
+myst-parser==4.0.1
+sphinx-autodoc-typehints==2.3.0
+sphinx-copybutton==0.5.2

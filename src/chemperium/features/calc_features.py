@@ -1,5 +1,12 @@
+"""Chemical feature calculations and encoding utilities.
+
+Provides functions for computing atomic properties, periodic table lookups,
+one-hot encoding, and various molecular descriptors for featurization.
+"""
+
 import numpy as np
 from rdkit import Chem
+from rdkit.Chem import Descriptors
 from rdkit.Chem.rdchem import Atom, Mol, Bond
 from typing import Dict, Tuple
 import numpy.typing as npt
@@ -7,10 +14,20 @@ import numpy.typing as npt
 
 def one_hot_vector(value: int, length: int) -> npt.NDArray[np.float64]:
     """
-    :param value: An integer between 0 and length-1
-    :param length: Number of possible values
-    :return: A vector of zeros with 1 on position of value
+    Create a one-hot encoded vector.
+
+    Args:
+        value (int): Index to set to 1 (must be between 0 and length-1).
+        length (int): Length of the output vector.
+
+    Returns:
+        npt.NDArray[np.float64]: One-hot vector with 1 at position 'value'.
+
+    Example:
+        >>> one_hot_vector(2, 5)
+        array([0., 0., 1., 0., 0.])
     """
+
     vector = np.zeros(length).astype(np.float64)
     vector[value] = 1
 
@@ -19,8 +36,22 @@ def one_hot_vector(value: int, length: int) -> npt.NDArray[np.float64]:
 
 def mendeleev(n: int) -> str:
     """
-    Returns the chemical symbol for an atomic number.
+    Get chemical symbol from atomic number.
+
+    Args:
+        n (int): Atomic number (1-118).
+
+    Returns:
+        str: Chemical symbol (e.g., "H", "C", "O").
+
+    Raises:
+        ValueError: If atomic number is not supported (>118).
+
+    Example:
+        >>> mendeleev(6)
+        'C'
     """
+
     periodic_table = {
         1: "H",
         2: "He",
@@ -150,6 +181,18 @@ def mendeleev(n: int) -> str:
 
 
 def periodic_table() -> Dict[int, str]:
+    """
+    Get complete periodic table mapping.
+
+    Returns:
+        Dict[int, str]: Dictionary mapping atomic numbers to chemical symbols.
+
+    Example:
+        >>> pt = periodic_table()
+        >>> pt[1]
+        'H'
+    """
+
     periodic_table = {
         1: "H",
         2: "He",
@@ -275,30 +318,57 @@ def periodic_table() -> Dict[int, str]:
 
 def atomic_feature_vector(n: int) -> npt.NDArray[np.float64]:
     """
-    The algorithm currently allows molecules with H, B, C, N, O, F, Si, P, S, Cl, Ge, As, Se, Br, Sb, Te, I, Au.
-    :param n: Atomic number
-    :return: One-hot vector of atomic number
+    Create one-hot encoded atomic number vector.
+
+    Supports H, B, C, N, O, F, Si, P, S, Cl, Ge, As, Se, Br, Sb, Te, I, Au.
+
+    Args:
+        n (int): Atomic number.
+
+    Returns:
+        npt.NDArray[np.float64]: One-hot vector of length 18.
+
+    Note:
+        Returns vector of ones if atom type is not supported.
+
+    Example:
+        >>> atomic_feature_vector(6)  # Carbon
+        array([0., 0., 1., 0., ...])
     """
+
     pos_dict = {
-        1: 0,
-        5: 1,
-        6: 2,
-        7: 3,
-        8: 4,
-        9: 5,
-        14: 6,
-        15: 7,
-        16: 8,
-        17: 9,
-        32: 10,
-        33: 11,
-        34: 12,
-        35: 13,
-        51: 14,
-        52: 15,
-        53: 16,
-        79: 17
-    }
+            1: 0,   # H
+            5: 1,   # B
+            6: 2,   # C
+            7: 3,   # N
+            8: 4,   # O
+            9: 5,   # F
+            11: 6,  # Na
+            12: 7,  # Mg
+            14: 8,  # Si
+            15: 9,  # P
+            16: 10, # S
+            17: 11, # Cl
+            19: 12, # K
+            20: 13, # Ca
+            26: 14, # Fe
+            27: 15, # Co
+            28: 16, # Ni
+            29: 17, # Cu
+            30: 18, # Zn
+            32: 19, # Ge
+            33: 20, # As
+            34: 21, # Se
+            35: 22, # Br
+            47: 23, # Ag
+            50: 24, # Sn
+            51: 25, # Sb
+            52: 26, # Te
+            53: 27, # I
+            78: 28, # Pt
+            79: 29, # Au
+        }
+
     vector_pos = pos_dict.get(n)
     len_vector = len(pos_dict)
 
@@ -310,6 +380,19 @@ def atomic_feature_vector(n: int) -> npt.NDArray[np.float64]:
 
 
 def hybridization_vector(s: str) -> npt.NDArray[np.float64]:
+    """
+    Create one-hot encoded hybridization vector.
+
+    Args:
+        s (str): Hybridization type ("S", "SP", "SP2", "SP3", "SP3D", "SP3D2").
+
+    Returns:
+        npt.NDArray[np.float64]: One-hot vector of length 6.
+
+    Note:
+        Returns vector of ones for unspecified hybridization (typically H atoms).
+    """
+
     pos_dict = {
         "S": 0,
         "SP": 1,
@@ -329,6 +412,16 @@ def hybridization_vector(s: str) -> npt.NDArray[np.float64]:
 
 
 def bond_type_vector(n: float) -> npt.NDArray[np.float64]:
+    """
+    Create one-hot encoded bond type vector.
+
+    Args:
+        n (float): Bond type (1.0=single, 1.5=aromatic, 2.0=double, 3.0=triple).
+
+    Returns:
+        npt.NDArray[np.float64]: One-hot vector of length 4.
+    """
+
     pos_dict = {
         1.0: 0,
         1.5: 1,
@@ -353,6 +446,34 @@ def get_atomic_rdf(atom: Atom,
                    max_r: float = 3.0,
                    decay_width: float = 2.0,
                    decay_pos: float = 6.0) -> Tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """
+    Calculate atomic radial distribution function.
+
+    Computes RDF centered on a specific atom, considering distances to all
+    other atoms weighted by their masses.
+
+    Args:
+        atom (Atom): Central atom for RDF calculation.
+        mol (Mol): Parent molecule.
+        xyz (npt.NDArray[np.float64]): Distance matrix (N x N).
+        nout (int, optional): Number of radial points. Defaults to 100.
+        smth (int, optional): Gaussian smoothing parameter. Defaults to 1600.
+        max_r (float, optional): Maximum radius in Angstroms. Defaults to 3.0.
+        decay_width (float, optional): Decay function width. Defaults to 2.0.
+        decay_pos (float, optional): Decay starting position. Defaults to 6.0.
+
+    Returns:
+        Tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+            - r: Radial grid points
+            - g_array: RDF values at each radial point
+
+    Example:
+        >>> mol = Chem.MolFromSmiles("CCO")
+        >>> AllChem.EmbedMolecule(mol)
+        >>> distances = rdmolops.Get3DDistanceMatrix(mol)
+        >>> atom = mol.GetAtomWithIdx(0)
+        >>> r, rdf = get_atomic_rdf(atom, mol, distances)
+    """
 
     r = np.linspace(0.8, max_r, num=nout)
     w = 1.0 - 1.0 / (1.0 + np.exp(-decay_width * (r - decay_pos)))
@@ -375,3 +496,81 @@ def get_atomic_rdf(atom: Atom,
     r = np.array(r).astype(np.float64)
 
     return r, g_array
+
+
+def dict_to_vector(representation_dict):
+    """
+    Convert dictionary of features to flat vector.
+
+    Args:
+        representation_dict (dict): Dictionary with array values.
+
+    Returns:
+        np.ndarray: Concatenated flat vector of all dictionary values.
+    """
+
+    r = []
+    for part in representation_dict:
+        r = np.append(r, representation_dict[part])
+    return np.asarray(r).astype(np.float32)
+
+
+def num_radicals(mol: Chem.rdchem.Mol):
+    """
+    Count number of radical electrons in molecule.
+
+    Args:
+        mol (Chem.rdchem.Mol): RDKit molecule.
+
+    Returns:
+        int: Total number of radical electrons.
+    """
+
+    return Descriptors.NumRadicalElectrons(mol)
+
+
+def carbenium_degree(mol: Chem.rdchem.Mol):
+    """
+    Calculate degree of carbocation (carbenium ion).
+
+    Determines the substitution pattern (primary, secondary, tertiary)
+    of positively charged carbon atoms.
+
+    Args:
+        mol (Chem.rdchem.Mol): RDKit molecule.
+
+    Returns:
+        int: Degree of carbocation (1=primary, 2=secondary, 3=tertiary),
+            or None if no carbocation present.
+
+    Example:
+        >>> mol = Chem.MolFromSmiles("[CH3+]")
+        >>> carbenium_degree(mol)
+        0
+    """
+
+    for atom in mol.GetAtoms():
+        if (atom.GetFormalCharge() == 1) and (atom.GetSymbol() == 'C'):
+            degree = 0
+            for neighbor in atom.GetNeighbors():
+                if neighbor.GetSymbol() == 'C':
+                    degree += 1
+            return degree
+
+
+def remove_atom_mapping(mol: Chem.rdchem.Mol):
+    """
+    Remove atom mapping numbers from molecule.
+
+    Args:
+        mol (Chem.rdchem.Mol): RDKit molecule with potential atom mappings.
+
+    Returns:
+        Chem.rdchem.Mol: Molecule with all atom properties cleared.
+    """
+
+    for atom in mol.GetAtoms():
+        for key in atom.GetPropsAsDict():
+            atom.ClearProp(key)
+
+    return mol

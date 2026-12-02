@@ -1,3 +1,9 @@
+"""Public testing API for Chemperium models.
+
+Provides the main test() function for evaluating pretrained MPNN and FFN
+models on new molecular data.
+"""
+
 from typing import Union, List, Dict, Any
 
 import pandas as pd
@@ -14,13 +20,27 @@ def test(smiles: List[str],
          return_results: bool = False,
          input_args: Union[None, Dict[str, Any]] = None) -> Union[None, pd.DataFrame]:
     """
-    Test custom message-passing neural networks
-    :param smiles: SMILES to be tested
-    :param prop: comma-separated string or list of strings with target property/ies.
-    :param save_dir: folder to store data
-    :param xyz: (optional) xyz coordinates of target compounds
-    :param input_args: dictionary with input arguments. See inp.py for complete overview
-    :return:
+    Test pre-trained MPNN models on new molecules.
+
+    Loads saved models and makes predictions on provided SMILES/structures.
+
+    Args:
+        smiles (List[str]): SMILES strings to predict.
+        prop (Union[str, List[str]]): Property names (must match training).
+        save_dir (str): Directory containing saved models.
+        xyz (Union[List[str], None], optional): XYZ coordinates for 3D models.
+        return_results (bool, optional): Return DataFrame instead of saving.
+            Defaults to False.
+        input_args (Union[None, Dict[str, Any]], optional): Override default
+            configuration parameters.
+
+    Returns:
+        Union[None, pd.DataFrame]: Predictions if return_results=True.
+
+    Example:
+        >>> smiles = ["CCO", "CC(=O)O", "c1ccccc1"]
+        >>> results = test(smiles, "logp", "./models/", return_results=True)
+        >>> print(results[["smiles", "logp_prediction"]])
     """
 
     inputs = TestInputArguments()
