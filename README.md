@@ -55,19 +55,19 @@ conda activate chemperium
 # Optional: CPU-only PyTorch, much smaller than the default CUDA build
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-# Install from GitHub
-pip install git+https://github.com/mrodobbe/chemperium.git
-
-# or from a clone
-git clone https://github.com/mrodobbe/chemperium.git
-cd chemperium
-pip install .            # or: pip install -e .  (development mode)
+pip install chemperium
 ```
 
-Version 1.x is not on PyPI: `pip install chemperium` gives the old 0.0.1 release.
+To install the development version from a clone:
+
+```bash
+git clone https://github.com/mrodobbe/chemperium.git
+cd chemperium
+pip install -e .
+```
 
 Optional extras: `plot` (matplotlib, for `chemperium.postprocessing.plots`), `llm` (sentence-transformers, for
-text embeddings), `wandb` (experiment logging), `test` and `doc`. For example: `pip install ".[plot]"`.
+text embeddings), `wandb` (experiment logging), `test` and `doc`. For example: `pip install "chemperium[plot]"`.
 
 ## Quick Start
 
@@ -389,8 +389,9 @@ Dobbelaere, M.R., Lengyel, I., Stevens, C.V. et al. Geometric deep learning for 
 ## Contributing and Licence
 
 Bug reports and questions go to the [issue tracker](https://github.com/mrodobbe/chemperium/issues). See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and [CHANGELOG.md](CHANGELOG.md) for what changed in
-each version. Chemperium is released under the [MIT licence](LICENSE).
+[CONTRIBUTING.md](https://github.com/mrodobbe/chemperium/blob/master/CONTRIBUTING.md) for the development setup
+and [CHANGELOG.md](https://github.com/mrodobbe/chemperium/blob/master/CHANGELOG.md) for what changed in each
+version. Chemperium is released under the [MIT licence](https://github.com/mrodobbe/chemperium/blob/master/LICENSE).
 
 ## Acknowledgments
 
@@ -399,6 +400,6 @@ Developed with support from:
 - European Research Council (ERC grant 818607)
 - European Union's Horizon Programme (grant 101057816, [TransPharm](https://transforming-pharma.eu/))
 
-<img src="misc/fwo.png" alt="fwo" height="50"/> <br> <br>
-<img src="misc/transpharm.png" alt="transpharm" height="100"/>
-<img src="misc/eu.png" alt="EU" height="50"/>
+<img src="https://raw.githubusercontent.com/mrodobbe/chemperium/master/misc/fwo.png" alt="fwo" height="50"/> <br> <br>
+<img src="https://raw.githubusercontent.com/mrodobbe/chemperium/master/misc/transpharm.png" alt="transpharm" height="100"/>
+<img src="https://raw.githubusercontent.com/mrodobbe/chemperium/master/misc/eu.png" alt="EU" height="50"/>

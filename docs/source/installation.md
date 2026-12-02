@@ -4,16 +4,22 @@ chemperium needs Python 3.10 or newer and NumPy 2. PyTorch, RDKit, scikit-learn,
 with it.
 
 ```bash
-git clone https://github.com/mrodobbe/chemperium.git
-cd chemperium
-pip install .            # or: pip install -e .  (development mode)
+pip install chemperium
 ```
 
 To get a CPU-only PyTorch, which is much smaller, install it first from the PyTorch index:
 
 ```bash
 pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install .
+pip install chemperium
+```
+
+To install the development version from a clone:
+
+```bash
+git clone https://github.com/mrodobbe/chemperium.git
+cd chemperium
+pip install -e .
 ```
 
 ## Optional extras
@@ -27,7 +33,7 @@ pip install .
 | `doc` | Sphinx and extensions | building this documentation |
 
 ```bash
-pip install ".[plot]"
+pip install "chemperium[plot]"
 ```
 
 Without matplotlib the library imports, trains and predicts as usual. Only the plotting functions raise an
