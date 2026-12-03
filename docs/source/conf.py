@@ -27,6 +27,7 @@ extensions = [
     "sphinx_autodoc_typehints",
     "sphinx_copybutton",
     "cli_help",
+    "sphinxcontrib.googleanalytics",
 ]
 
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
@@ -67,6 +68,7 @@ suppress_warnings = ["autosummary.import_cycle"]
 # --- HTML ----------------------------------------------------------------------
 html_theme = "sphinx_rtd_theme"
 html_title = f"chemperium {release}"
+googleanalytics_id = "G-6J0SHJJ0CY"
 html_show_sourcelink = False
 
 # --- PDF (Read the Docs builds it from LaTeX) -----------------------------------
