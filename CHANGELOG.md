@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-03
+
+### Added
+- Documentation for new users: concepts, input data, model types, training, transfer learning, hyperparameter
+  optimisation, options and loss functions, with examples in Python and on the command line.
+
+### Changed
+- **Morgan and MACCS fingerprints are the standard ones.** They are now computed on the molecule without explicit
+  hydrogen atoms (`--fingerprint morgan`: ECFP4 with chirality, 1024 bits; `--fingerprint maccs`: the 167 MACCS
+  keys). Before, the hydrogens that the data loader adds were part of the fingerprint. Fingerprint models trained
+  with an earlier version must be retrained.
+- **`--l2` now also regularises MPNN models.** The penalty `l2` x (sum of all squared parameters) is added to the
+  training loss, as it already was for fingerprint models. For MPNNs the option was accepted but had no effect.
+  Runs with `--l2 0` (the default) are unchanged.
+- **Hyperparameter optimisation decays the learning rate as training does**: once every `--decay_steps` batches
+  (MPNN and fingerprint models). It used to decay every epoch, so that a tuned `--decay` meant something else in
+  the final training. Embedding models decay every epoch in both.
+- `chemperium-train` stops with an explanation when an MPNN is trained without `--2d`, `--3d`, `--simple` or
+  `--rdf`. Such a run used atom features of length zero.
+- `--test_data` is enough for `chemperium-train` to predict an external test set; `--test` is no longer needed.
+- Predictions of multilabel models (`Predictor`, `chemperium-predict`, `chemperium-test`) are probabilities; they
+  were logits.
+
+### Fixed
+- `--clip` was ignored when training MPNN and fingerprint models: gradients were always clipped at 0.1.
+- Missing labels (NaN) in binary and multilabel classification. The losses and the metrics now leave them out;
+  before, a missing label made the loss NaN and the batch was skipped.
+- Multiclass classification: the class labels were scaled to [0, 1] like regression targets, the evaluation
+  flattened the class scores, and prediction with a saved model failed. Targets of a multiclass task are no longer
+  scaled, and prediction returns the class and the class probabilities.
+- Hyperparameter optimisation of a multiclass MPNN did not pass the task type to the training step.
+- `chemperium-test` and `chemperium.test()` read the molecules before the model configuration, so that a 2D model
+  needed `--2d` or `include_3d=False`. An unknown `optimize_metric` scored 0 in every trial; it is now an error.
+- `Representation`: `layer="fc_0"` (and the other `fc_<i>` names) returned the readout vector. An unknown layer
+  name is now an error.
+- A `mol2block` that cannot be parsed falls back to the `molblock` column (it parsed the `mol2block` again).
+- `chemperium.train()` with a `transfer_file` and no `transfer_property` uses the training property.
+- Debug lines such as `407 False cpu` are no longer printed during training.
+
 ## [1.0.7] - 2026-12-02
 
 ### Changed
@@ -175,7 +214,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pretrained models for thermochemistry and liquid-phase properties
 - Python API and CLI interface
 
-[Unreleased]: https://github.com/mrodobbe/chemperium/compare/v1.0.7...HEAD
+[Unreleased]: https://github.com/mrodobbe/chemperium/compare/v1.0.8...HEAD
+[1.0.8]: https://github.com/mrodobbe/chemperium/compare/v1.0.7...v1.0.8
 [1.0.7]: https://github.com/mrodobbe/chemperium/compare/v1.0.6...v1.0.7
 [1.0.6]: https://github.com/mrodobbe/chemperium/compare/v1.0.5...v1.0.6
 [1.0.5]: https://github.com/mrodobbe/chemperium/compare/v1.0.4...v1.0.5

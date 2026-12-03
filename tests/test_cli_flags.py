@@ -86,19 +86,31 @@ class TestConvenienceFlags3D:
 class TestFlagInteractions:
     """Tests for flag interactions."""
 
-    def test_no_flags_defaults(self):
-        """Test default values without convenience flags."""
+    def test_no_model_flags_is_an_error(self):
+        """Training an MPNN without --2d, --3d, --simple or --rdf would use empty atom features."""
         from chemperium.inp import InputArguments
 
         with patch.object(sys, 'argv', ['test']):
-            inp = InputArguments()
+            with pytest.raises(ValueError, match="--2d"):
+                InputArguments()
 
-        # Defaults should not have --2d or --3d active
-        # Check that the mode-specific settings aren't all true
-        assert hasattr(inp, 'include_3d')
-        assert hasattr(inp, 'simple_features')
-        assert hasattr(inp, 'rdf')
-        assert hasattr(inp, 'mfd')
+    def test_no_model_flags_allowed_outside_mpnn_training(self):
+        """Fingerprint training and test mode do not need the graph feature flags."""
+        from chemperium.inp import InputArguments
+
+        with patch.object(sys, 'argv', ['test', '--fingerprint', 'morgan']):
+            assert InputArguments().fingerprint == "morgan"
+        with patch.object(sys, 'argv', ['test']):
+            assert InputArguments(training_type="test").training_type == "test"
+
+    def test_test_data_switches_on_external_test(self):
+        """--test_data is enough for chemperium-train to predict the external test set."""
+        from chemperium.inp import InputArguments
+
+        with patch.object(sys, 'argv', ['test', '--2d', '--test_data', 'ext.csv']):
+            assert InputArguments().test is True
+        with patch.object(sys, 'argv', ['test', '--2d']):
+            assert InputArguments().test is False
 
     def test_2d_flag_alone(self):
         """Test that --2d flag applies all expected settings."""

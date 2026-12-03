@@ -41,10 +41,11 @@ def train(input_file: str,
         >>>
         >>> # Multiple properties with custom settings
         >>> config = {
-        ...     "epochs": 500,
-        ...     "batch": 64,
-        ...     "ensemble": True,
-        ...     "outer_folds": 5
+        ...     "include_3d": False, "simple_features": True, "rdf": False, "mfd": False,  # 2D MPNN
+        ...     "max_epochs": 500,
+        ...     "batch_size": 64,
+        ...     "outer_folds": 5,     # ensemble of 5 models
+        ...     "store_models": True,
         ... }
         >>> train("data.csv", ["bp", "mp"], "./thermo_model/", config)
     """
@@ -66,6 +67,10 @@ def train(input_file: str,
 
     if inputs.transfer_file != "":
         inputs.transfer = True
+        if inputs.transfer_property in (None, [""], ""):
+            inputs.transfer_property = prop
+        elif isinstance(inputs.transfer_property, str):
+            inputs.transfer_property = inputs.transfer_property.split(",")
 
     if inputs.test_file != "":
         inputs.test = True

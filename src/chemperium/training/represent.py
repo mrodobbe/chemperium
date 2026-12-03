@@ -145,6 +145,8 @@ class Representation:
             # If specific FC layer requested, return it
             if self.fc_layer_index is not None and i == self.fc_layer_index:
                 return x
+            if self.fc_layer_index is None and self.layer == f"fc_{i}":
+                return x
 
         # Return based on layer selection
         if self.fc_layer_index is not None:
@@ -155,8 +157,13 @@ class Representation:
             return all_representations[-1]  # Last FC layer output
         elif self.layer == 'all':
             return torch.cat(all_representations, dim=1)
-        else:
+        elif self.layer == 'readout':
             return h_readout
+        else:
+            raise ValueError(
+                f"Unknown layer '{self.layer}'. Choose readout, penultimate, all or "
+                f"fc_0 ... fc_{self.num_fc_layers - 1}."
+            )
 
     def predict(self,
                 smiles: Union[str, List[str]],

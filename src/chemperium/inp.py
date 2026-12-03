@@ -56,15 +56,18 @@ class ArgParser:
         self.parser.add_argument("--smiles_column", type=str, default="isosmiles",
                                  help="CSV column containing SMILES strings")
 
-        self.parser.add_argument("--test_data", type=str, help="Choose external test data")
+        self.parser.add_argument("--test_data", type=str,
+                                 help="External test data. chemperium-train predicts it after training")
         self.parser.add_argument("--transfer_data", type=str, help="Choose transfer data")
         self.parser.add_argument("--transfer_property", type=str, help="Choose property to be predicted")
-        self.parser.add_argument("--activation", type=str, help="Choose output activation", default="linear")
+        self.parser.add_argument("--activation", type=str, default="linear",
+                                 help="No effect: the output activation follows from --task_type")
         self.parser.add_argument("--hidden_activation", type=str, help="Choose hidden activation", default="LeakyReLU")
         self.parser.add_argument("--message_activation", type=str, help="Choose message activation", default="ReLU")
 
         self.parser.add_argument("--batch", type=int, help="Choose batch size", default=128)
-        self.parser.add_argument("--transfer_batch", type=int, help="Choose batch size for transfer data", default=128)
+        self.parser.add_argument("--transfer_batch", type=int, default=128,
+                                 help="No effect: the transfer step uses --batch")
         self.parser.add_argument("--seed", type=int, help="Random generator seed", default=210995)
         self.parser.add_argument("--epochs", type=int, help="Maximal number of epochs", default=700)
         self.parser.add_argument("--patience", type=int, help="Choose patience", default=75)
@@ -101,11 +104,11 @@ class ArgParser:
         self.parser.add_argument("--monotonic_weight", type=float, default=1.0,
                                  help="Weight for monotonic penalty (default: 1.0)")
         self.parser.add_argument("--rdf", action='store_true', help="Use RDF in representation")
-        self.parser.add_argument("--cdf", action='store_true', help="Use CDF in representation")
+        self.parser.add_argument("--cdf", action='store_true', help="No effect")
         self.parser.add_argument("--mfd", action='store_true', help="Use MFD in representation")
         self.parser.add_argument("--no_bias", action='store_false', help="Do not use bias")
         self.parser.add_argument("--simple", action='store_true', help="Use simple features in representation")
-        self.parser.add_argument("--charge", action='store_true', help="Use charge in representation")
+        self.parser.add_argument("--charge", action='store_true', help="No effect")
         self.parser.add_argument("--no_hydrogens", action='store_true', help="Remove hydrogens in 3D graph")
         self.parser.add_argument("--mean_readout", action='store_true', help="Use mean readout function else sum")
         self.parser.add_argument("--topology", action='store_false', help="Only use 2D information")
@@ -115,11 +118,13 @@ class ArgParser:
                                  help="Use 2D MPNN mode (sets --topology --simple --mean_readout)")
         self.parser.add_argument("--3d", dest="mode_3d", action='store_true',
                                  help="Use 3D MPNN mode (sets --rdf --mfd --mean_readout)")
-        self.parser.add_argument("--no_scaler", action='store_false', help="Only use 2D information")
+        self.parser.add_argument("--no_scaler", action='store_false',
+                                 help="Do not scale the targets to [0, 1] (multiclass targets are never scaled)")
         self.parser.add_argument("--save_dl", action='store_true', help="Save DataLoader for later in .pkl file")
         self.parser.add_argument("--test", action='store_true', help="Test external dataset")
         self.parser.add_argument("--transfer", action='store_true', help="Perform transfer learning")
-        self.parser.add_argument("--locked_transfer", action='store_true', help="Perform locked transfer learning")
+        self.parser.add_argument("--locked_transfer", action='store_true',
+                                 help="No effect: --transfer always keeps message passing and readout frozen")
         self.parser.add_argument("--init_dir", type=str, default=None,
                                  help="Start the MPNN(s) from the weights of a pretrained model directory (a distilled "
                                       "student with distill_config.json, or a chemperium MPNN with model_config.json); "
@@ -415,7 +420,7 @@ class InputArguments:
         self.data_type = "molecules"  # molecules, reactions, mixtures
         self.training_type = training_type  # training or test
         self.transfer = args.transfer
-        self.test = args.test
+        self.test = args.test or (training_type == "train" and args.test_data is not None)
         self.init_dir = args.init_dir
         self.init_freeze = args.init_freeze
         self.locked_transfer = True
@@ -492,6 +497,14 @@ class InputArguments:
             self.rdf = True
             self.mfd = True
             self.mean_readout = True
+
+        uses_graph = args.fingerprint is None and not args.embedding and not args.fusion
+        if training_type == "train" and uses_graph and not (self.rdf or self.simple_features):
+            raise ValueError(
+                "No atom features selected, so the model would see every atom as empty. "
+                "Add --2d (molecular graph from SMILES) or --3d (graph with 3D geometry). "
+                "For fine-grained control use --simple and/or --rdf."
+            )
 
         # Hyperparameters
 

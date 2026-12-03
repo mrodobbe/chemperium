@@ -406,7 +406,7 @@ class TestInputArguments:
 
         # Mock sys.argv to avoid argparse picking up pytest args
         original_argv = sys.argv
-        sys.argv = ['test']
+        sys.argv = ['test', '--2d']
         try:
             inp = InputArguments()
             assert hasattr(inp, 'batch_size')

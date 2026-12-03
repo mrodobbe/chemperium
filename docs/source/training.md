@@ -1,105 +1,220 @@
 # Training
 
-## Saving the model
+{doc}`quickstart` trains a first regression model. This page covers the other task types, ensembles, external
+test sets and the files that training writes. The examples use a 2D model; every option works the same way for
+the other {doc}`model types <models>`.
 
-Set `store_models=True` (`--store_models`) to write the weights (`model_<i>.safetensors`) next to
-`model_config.json` and the scaler. Without it, training writes only predictions and logs, and
-{class}`~chemperium.Predictor` cannot load the result.
+In the Python examples, `two_d` stands for the settings of a 2D model:
 
-## Model types
+```python
+import chemperium as cp
 
-| Model | Python (`input_args`) | Command line |
-|---|---|---|
-| 3D MPNN | default of {func}`~chemperium.train`: `include_3d=True`, `rdf=True`, `mfd=True` | `--3d` |
-| 2D MPNN | `include_3d=False`, `simple_features=True`, `rdf=False`, `mfd=False` | `--2d` |
-| Fingerprint FFN | `fingerprint="morgan"` (or `"maccs"`, `"rdf"`, `"hdad"`). Morgan and MACCS need no geometry: also set `include_3d=False` | `--fingerprint morgan --2d` |
+two_d = {"include_3d": False, "simple_features": True, "rdf": False, "mfd": False}
+```
 
-### GauL-HDAD
+## Regression
 
-`fingerprint="hdad"` describes a molecule by its interatomic distances, bond angles and dihedral angles, each
-expressed as membership of Gaussian mixtures fitted on the training set.
+One property:
 
-- **Geometry:** it is read from an `xyz`, `molblock` or `mol2block` column (`include_3d=True`, `--3d`), or generated
-  from the SMILES with a force field (`ff_3d=True`, `--ff`).
-- **Channels:** `distances`, `angles` and `dihedrals` select what is used. On the command line all three are used
-  unless at least one of `--distances`, `--angles` and `--dihedrals` is given.
-- **Mixtures:** they are written to `gmm_dictionary.json` in `save_dir` and belong to the model. Prediction reads
-  them from there and fails if the file is missing. `gmm_file` (`--gmm_file`) trains with existing mixtures instead
-  of fitting new ones.
-- **Prediction:** {class}`~chemperium.Predictor` needs `xyz` for a model trained on supplied geometries. A model
-  trained with `ff_3d` generates the geometry in the same way when `xyz` is left out.
-- **Plots:** `plot_hist` and `plot_gmm` write figures to `save_dir/hist` and `save_dir/gmm`. They are off by default
-  and need matplotlib (`pip install 'chemperium[plot]'`).
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data esol.csv --property logS --save_dir ./esol_model --2d --task_type regression --store_models
+```
+:::
+:::{tab-item} Python
+```python
+cp.train("esol.csv", "logS", "./esol_model/", {**two_d, "store_models": True})
+```
+:::
+::::
 
-## Task types
+Several properties in one model. The network gets one output per property and learns them together, which helps
+when the properties are related. If not every molecule has a value for every property, leave those cells empty
+and add `--masked`:
 
-`task_type` is `regression`, `binary`, `multiclass` or `multilabel`. The default is `regression` in
-{func}`~chemperium.train` and `binary` on the command line (`--task_type`), so set it explicitly. Binary models end in
-a sigmoid. Regression, multiclass and multilabel models have a linear output, and for classification the loss applies
-the softmax or sigmoid. Multiclass needs `num_classes`.
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data molecules.csv --property logP,logS --save_dir ./multi_model --2d --task_type regression --masked --store_models
+```
+:::
+:::{tab-item} Python
+```python
+cp.train("molecules.csv", ["logP", "logS"], "./multi_model/", {**two_d, "masked": True, "store_models": True})
+```
+:::
+::::
+
+## Binary classification
+
+The property column holds 0 or 1. The example uses BBBP, a table of about 2,000 molecules labelled by whether
+they cross the blood–brain barrier:
+
+```python
+import pandas as pd
+
+url = "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/BBBP.csv"
+pd.read_csv(url)[["smiles", "p_np"]].to_csv("bbbp.csv", index=False)
+```
+
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data bbbp.csv --property p_np --save_dir ./bbbp_model --2d --task_type binary --store_models
+```
+:::
+:::{tab-item} Python
+```python
+cp.train("bbbp.csv", "p_np", "./bbbp_model/", {**two_d, "task_type": "binary", "store_models": True})
+```
+:::
+::::
+
+The model predicts the probability of class 1. Rare classes are weighted up automatically ({doc}`losses`).
+Training prints the accuracy, the F1 score and the area under the ROC curve for the test set, with a threshold of
+0.5. A few SMILES in this table cannot be read by RDKit; they are skipped and listed in the log.
+
+## Multiclass classification
+
+The property column holds a class number from 0 to C−1:
+
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data molecules.csv --property level --save_dir ./level_model --2d --task_type multiclass --num_classes 3 --store_models
+```
+:::
+:::{tab-item} Python
+```python
+cp.train("molecules.csv", "level", "./level_model/",
+         {**two_d, "task_type": "multiclass", "num_classes": 3, "store_models": True})
+```
+:::
+::::
+
+Predictions contain the most probable class and the probability of every class.
+
+## Multilabel classification
+
+Several yes/no columns, learned by one model. The example uses three assays of Tox21. Many molecules were not
+measured in every assay; those cells are empty and are left out automatically:
+
+```python
+import pandas as pd
+
+url = "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets/tox21.csv.gz"
+pd.read_csv(url)[["smiles", "NR-AR", "NR-AhR", "SR-ARE"]].to_csv("tox21.csv", index=False)
+```
+
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data tox21.csv --property NR-AR,NR-AhR,SR-ARE --save_dir ./tox_model --2d --task_type multilabel --store_models
+```
+:::
+:::{tab-item} Python
+```python
+cp.train("tox21.csv", ["NR-AR", "NR-AhR", "SR-ARE"], "./tox_model/",
+         {**two_d, "task_type": "multilabel", "store_models": True})
+```
+:::
+::::
 
 ## Ensembles
 
-`outer_folds=N` (`--ensemble --folds N`) trains N models, each on a different train/validation split. Predictions
-are the ensemble mean, and the uncertainty is the standard deviation across members. A binary ensemble with one
-property also writes out-of-fold predictions (`oof_predictions.csv`) and `oof_threshold.json`, which holds the
-threshold that maximises MCC on those predictions. `chemperium-oof` recomputes both files for ensembles trained
-with older versions, and can use another metric.
+An ensemble of N models is trained on N different splits of the data. Predictions are the mean of the members
+and the uncertainty is their standard deviation.
 
-## Transfer learning and fine-tuning
-
-- **Transfer learning:** train on a large dataset, then retrain on a small one. Use `transfer_file` and
-  `transfer_property` in Python, or `--transfer --transfer_data FILE` on the command line.
-- **Fine-tuning from pretrained weights:** `--init_dir DIR` starts each MPNN from a pretrained chemperium model
-  or a distilled student. All weights except the output layer are copied. With an ensemble, member *i* starts from
-  `model_{i mod n}`. `--init_freeze mpnn` keeps message passing and readout frozen.
-
-## Hyperparameter optimisation
-
-{func}`chemperium.optimize` (`chemperium-hpo --hpo`) runs an Optuna search with *k*-fold cross-validation and
-prints the training command for the best trial.
-
-| Setting | Default |
-|---|---|
-| `n_trials` | 100 |
-| `n_folds` | 5 |
-| `optimize_metric` | chosen from the task type |
-| `max_epochs`, `patience` | 700, 75 |
-| `seed` | 210995 |
-
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data bbbp.csv --property p_np --save_dir ./bbbp_ensemble --2d --task_type binary --store_models --ensemble --folds 10
+```
+:::
+:::{tab-item} Python
 ```python
-study = cp.optimize("molecules.csv", "active", "./hpo/", task_type="binary",
-                    input_args={"n_trials": 50, "optimize_metric": "auc_roc"})
+cp.train("bbbp.csv", "p_np", "./bbbp_ensemble/",
+         {**two_d, "task_type": "binary", "outer_folds": 10, "store_models": True})
 ```
+:::
+::::
 
-(option-names)=
-## Option names
+How the data is used: 10% is set aside as the test set. The rest is cut into N parts. Member *i* uses part *i*
+as its validation set, for early stopping, and trains on the other parts. With N = 10, each member trains on 81%
+of the data. On the command line, `--folds` must be at least 2 and goes together with `--ensemble`.
 
-`input_args` keys are attributes of the configuration object. Most match the command-line flag, but these do not:
+For an ensemble, judge the model on `test_preds.csv`. The molecules in `validation_preds.csv` were training data
+for most members, so that file looks better than the model is.
 
-| Command line | Python key |
+**Decision threshold.** A binary ensemble with one property also writes `oof_predictions.csv` and
+`oof_threshold.json`. For each molecule, the *out-of-fold* prediction is the one of the member that did not train
+on it. The threshold file holds the probability cut-off that maximises the Matthews correlation coefficient on
+these predictions. It is a better choice than 0.5 when the classes are imbalanced. `chemperium-oof --save_dir
+./bbbp_ensemble --metric f1` recomputes it with another metric.
+
+## Checking on an external test set
+
+To predict a second file after training, for example molecules from another source:
+
+::::{tab-set}
+:::{tab-item} Command line
+```bash
+chemperium-train --data esol.csv --property logS --save_dir ./esol_model --2d --task_type regression --store_models --test_data other_molecules.csv
+```
+:::
+:::{tab-item} Python
+```python
+cp.train("esol.csv", "logS", "./esol_model/", {**two_d, "store_models": True, "test_file": "other_molecules.csv"})
+```
+:::
+::::
+
+The predictions are written to `external_test_preds.csv` (`external_test_ensemble_preds.csv` for an ensemble).
+The file needs a header and a SMILES column, and for a 3D model a geometry column.
+
+To train on all your data without an internal test set, set the split to `--ratio 0.9 0.1 0`
+(`"ratio": (0.9, 0.1, 0.0)`).
+
+## Output files
+
+| File | Written | Content |
+|---|---|---|
+| `model_config.json` | always | every setting and the architecture |
+| `validation_preds.csv` | always | predictions and true values of the validation set |
+| `test_preds.csv` | when the test fraction is not 0 | predictions and true values of the test set |
+| `model.safetensors`, `model.json` | with `store_models`, single model | the weights |
+| `model_<i>.safetensors`, `model_<i>.json` | with `store_models`, ensemble | the weights of member *i* |
+| `scaler.json` | with `store_models`, when targets are scaled | the scaling of the targets |
+| `oof_predictions.csv`, `oof_threshold.json` | binary ensemble, one property | out-of-fold predictions and threshold |
+| `external_test_preds.csv` | with an external test file | its predictions |
+| `gmm_dictionary.json` | GauL-HDAD | the fitted Gaussian mixtures |
+| `train_<date>_<time>.log` | command line | the log, with the loss of every epoch |
+
+Columns of the prediction files, for a property `p`:
+
+| Task | Columns |
 |---|---|
-| `--data` | `input_file` |
-| `--transfer_data` | `transfer_file` |
-| `--test_data` | `test_file` |
-| `--epochs` | `max_epochs` |
-| `--batch` | `batch_size` |
-| `--folds` | `outer_folds` |
-| `--clip` | `clipvalue` |
-| `--decay` | `decay_rate` |
-| `--ff` | `ff_3d` |
-| `--simple` | `simple_features` |
-| `--topology` | `include_3d=False` |
-| `--no_scaler` | `scaler=False` |
-| `--no_bias` | `bias=False` |
+| regression | `smiles`, `p_true`, `p_prediction`, `p_error` |
+| binary | `smiles`, `p_true`, `p_prediction` (probability of class 1) |
+| multiclass | `smiles`, `p_true`, `p_prediction` (class), `p_proba_class_0`, `p_proba_class_1`, ... |
+| multilabel | `smiles`, and per label `p_true`, `p_prediction` (0 or 1), `p_proba` |
+| ensembles | the same, plus `p_sd`, the standard deviation over the members |
 
-An unknown key is stored without an error and has no effect, so check the spelling.
+The metrics are printed and written to the log; they are not saved in a separate file.
 
-## Python defaults
+## Reproducibility
 
-The defaults that {func}`~chemperium.train` and {func}`~chemperium.test` start from. The command-line defaults are
-listed in {doc}`cli` and are not all the same.
+`--seed` (`seed`) fixes the split and the initial weights. Two runs with the same seed, data, settings and
+hardware give the same split. Results on a GPU can still differ in the last digits.
 
-```{config-defaults} chemperium.data.load_test_data:TestInputArguments
-:exclude: dir gmm_file
-```
+## Logging to Weights & Biases
+
+Add `--wandb --wandb_project my-project` (`"wandb": True, "wandb_project": "my-project"`) to follow the loss
+curves online. It needs `pip install "chemperium[wandb]"`.
+
+## Next
+
+- {doc}`options` explains every setting, {doc}`losses` the loss functions.
+- {doc}`hpo` searches for good settings automatically.
+- {doc}`prediction` uses the trained model.

@@ -42,6 +42,11 @@ def compute_classification_metrics(y_true: np.ndarray, y_pred: np.ndarray,
     """
     metrics = {}
     if task_type == 'binary':
+        # Missing labels (NaN) are left out
+        valid = ~np.isnan(np.asarray(y_true, dtype=float))
+        y_true = np.asarray(y_true)[valid].astype(int)
+        y_pred = np.asarray(y_pred)[valid]
+        y_pred_proba = np.asarray(y_pred_proba)[valid]
         metrics['accuracy'] = accuracy_score(y_true, y_pred)
         metrics['f1'] = f1_score(y_true, y_pred, zero_division=0)
         try:
@@ -56,10 +61,64 @@ def compute_classification_metrics(y_true: np.ndarray, y_pred: np.ndarray,
         except ValueError:
             metrics['auc_roc'] = np.nan
     elif task_type == 'multilabel':
-        metrics['f1_micro'] = f1_score(y_true, y_pred, average='micro', zero_division=0)
-        metrics['f1_macro'] = f1_score(y_true, y_pred, average='macro', zero_division=0)
-        metrics['exact_match'] = accuracy_score(y_true, y_pred)
+        # Missing labels (NaN) are left out: micro F1 pools the labels that are present, macro F1 averages
+        # the per-label F1, and a molecule is an exact match when all its present labels are predicted.
+        y_true = np.asarray(y_true, dtype=float)
+        y_pred = np.asarray(y_pred)
+        valid = ~np.isnan(y_true)
+        metrics['f1_micro'] = f1_score(y_true[valid].astype(int), y_pred[valid], zero_division=0)
+        per_label = [
+            f1_score(y_true[valid[:, j], j].astype(int), y_pred[valid[:, j], j], zero_division=0)
+            for j in range(y_true.shape[1]) if valid[:, j].any()
+        ]
+        metrics['f1_macro'] = float(np.mean(per_label)) if per_label else np.nan
+        rows = valid.any(axis=1)
+        match = ((y_true == y_pred) | ~valid).all(axis=1)
+        metrics['exact_match'] = float(match[rows].mean()) if rows.any() else np.nan
     return metrics
+
+
+def classification_prediction_frame(smiles, prediction: np.ndarray, inp,
+                                    member_predictions: Optional[np.ndarray] = None) -> Optional[pd.DataFrame]:
+    """Predictions of a multiclass or multilabel model as a table; ``None`` for the other task types.
+
+    The network output of these models is a logit. Multilabel: ``<property>_prediction`` is the probability
+    of each label. Multiclass: ``<property>_prediction`` is the predicted class and
+    ``<property>_proba_class_<c>`` the probability of class ``c``. For an ensemble (``member_predictions``
+    with shape ``(members, molecules, outputs)``), the logits are averaged first and
+    ``<property>_uncertainty`` is the standard deviation of the member probabilities.
+    """
+    task_type = getattr(inp, "task_type", None)
+    if task_type not in ("multiclass", "multilabel"):
+        return None
+
+    def to_proba(logits: np.ndarray) -> np.ndarray:
+        logits = np.asarray(logits, dtype=float)
+        if task_type == "multilabel":
+            return 1.0 / (1.0 + np.exp(-logits))
+        shifted = np.exp(logits - logits.max(axis=-1, keepdims=True))
+        return shifted / shifted.sum(axis=-1, keepdims=True)
+
+    prediction = np.asarray(prediction)
+    if prediction.ndim == 1:
+        prediction = prediction.reshape(-1, 1)
+    proba = to_proba(prediction)
+    sd = None if member_predictions is None else np.std(to_proba(np.asarray(member_predictions)), axis=0)
+    df_pred = pd.DataFrame({"smiles": smiles.tolist() if hasattr(smiles, "tolist") else list(smiles)})
+    if task_type == "multilabel":
+        for j in range(proba.shape[1]):
+            name = inp.property[j] if j < len(inp.property) else f"prop_{j}"
+            df_pred[f"{name}_prediction"] = proba[:, j]
+            if sd is not None:
+                df_pred[f"{name}_uncertainty"] = sd[:, j]
+    else:
+        name = inp.property[0]
+        df_pred[f"{name}_prediction"] = np.argmax(proba, axis=1)
+        for c in range(proba.shape[1]):
+            df_pred[f"{name}_proba_class_{c}"] = proba[:, c]
+        if sd is not None:
+            df_pred[f"{name}_uncertainty"] = sd.mean(axis=1)
+    return df_pred
 
 
 def evaluate_model(model: nn.Module, dl: ChemperiumDataLoader, test_indices: np.ndarray,
@@ -158,7 +217,8 @@ def evaluate_model(model: nn.Module, dl: ChemperiumDataLoader, test_indices: np.
     # Handle different shapes
     if len(y_test.shape) > 1 and y_test.shape[1] == 1:
         y_test = y_test.reshape(-1)
-        test_predictions = test_predictions.reshape(-1)
+        if test_predictions.ndim == 1 or test_predictions.shape[1] == 1:
+            test_predictions = test_predictions.reshape(-1)
     
     # Determine task type
     task_type = getattr(inp, 'task_type', None)
@@ -211,7 +271,7 @@ def evaluate_model(model: nn.Module, dl: ChemperiumDataLoader, test_indices: np.
             else:
                 thresholds = 0.5
             y_pred_binary = (proba >= thresholds).astype(int)
-            y_true_binary = y_test.astype(int)
+            y_true_binary = y_test.astype(float)  # NaN marks a missing label
 
             # Compute metrics
             metrics = compute_classification_metrics(y_true_binary, y_pred_binary, proba, task_type)
@@ -242,11 +302,12 @@ def evaluate_model(model: nn.Module, dl: ChemperiumDataLoader, test_indices: np.
                     df_pred[f"{inp.property[i]}_true"] = y_test[:, i]
                     df_pred[f"{inp.property[i]}_prediction"] = test_predictions[:, i]
 
-            if not inp.masked:
-                y_pred_binary = (test_predictions > 0.5).astype(int)
-                y_true_binary = y_test.astype(int)
-                metrics = compute_classification_metrics(y_true_binary.flatten(), y_pred_binary.flatten(),
-                                                        test_predictions.flatten(), task_type)
+            present = ~np.isnan(y_test.flatten().astype(float))
+            if present.any():
+                y_pred_binary = (test_predictions.flatten()[present] > 0.5).astype(int)
+                y_true_binary = y_test.flatten()[present].astype(int)
+                metrics = compute_classification_metrics(y_true_binary, y_pred_binary,
+                                                        test_predictions.flatten()[present], task_type)
                 print(f"Accuracy: {metrics['accuracy']:.3f}")
                 print(f"F1 Score: {metrics['f1']:.3f}")
                 if not np.isnan(metrics['auc_roc']):
@@ -461,7 +522,8 @@ def evaluate_ensemble(models: List[nn.Module], dl: ChemperiumDataLoader, test_in
     # Handle shapes - only reshape if truly 2D with single column
     if len(y_test.shape) > 1 and y_test.shape[1] == 1:
         y_test = y_test.reshape(-1)
-        prediction = prediction.reshape(-1)
+        if prediction.ndim == 1 or prediction.shape[1] == 1:
+            prediction = prediction.reshape(-1)
     
     if len(sd.shape) > 1 and sd.shape[1] == 1:
         sd = sd.reshape(-1)
@@ -518,7 +580,7 @@ def evaluate_ensemble(models: List[nn.Module], dl: ChemperiumDataLoader, test_in
             else:
                 thresholds = 0.5
             y_pred_binary = (proba >= thresholds).astype(int)
-            y_true_binary = y_test.astype(int)
+            y_true_binary = y_test.astype(float)  # NaN marks a missing label
 
             # Compute metrics
             metrics = compute_classification_metrics(y_true_binary, y_pred_binary, proba, task_type)
@@ -706,7 +768,11 @@ def external_model_test(model: nn.Module, dl: ChemperiumDataLoader,
             test_predictions = dl.scaler.inverse_transform(test_predictions.reshape(-1, 1)).reshape(-1)
         else:
             test_predictions = dl.scaler.inverse_transform(test_predictions)
-    
+
+    df_class = classification_prediction_frame(smiles, test_predictions, inp)
+    if df_class is not None:
+        return df_class
+
     # Create output dataframe
     if inp.property == "sigma":
         output_shape = 55
@@ -830,6 +896,10 @@ def external_ensemble_test(models: List[nn.Module], dl: ChemperiumDataLoader,
     # Calculate ensemble prediction
     ensemble_predictions = np.array(ensemble_predictions)
     prediction = np.mean(ensemble_predictions, axis=0)
+
+    df_class = classification_prediction_frame(smiles, prediction, inp, member_predictions=ensemble_predictions)
+    if df_class is not None:
+        return df_class
     
     # Inverse transform
     if inp.scaler and dl.scaler is not None:

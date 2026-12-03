@@ -72,6 +72,12 @@ def make_3d_mol(xyz: str, smiles: Optional[str] = None) -> Optional[Mol]:
         return None
 
 
+NO_GEOMETRY_MESSAGE = (
+    "XYZ coordinates not provided! A 3D model needs an xyz, molblock or mol2block column. "
+    "For SMILES-only data use --2d (include_3d=False), or --ff (ff_3d=True) to generate geometries."
+)
+
+
 def df_from_csv(fname: str,
                 include_3d: bool,
                 ff_3d: bool = False,
@@ -133,7 +139,7 @@ def df_from_csv(fname: str,
     if include_3d and not ff_3d:
         if "xyz" not in list(df.keys()) \
                 and not ff_3d and "molblock" not in list(df.keys()) and "mol2block" not in list(df.keys()):
-            raise KeyError("XYZ coordinates not provided!")
+            raise KeyError(NO_GEOMETRY_MESSAGE)
         if "RDMol" not in df.keys():
             # object dtype: pandas 3 makes a string column of "" and refuses a molecule in it
             df["RDMol"] = pd.Series([None] * len(df), index=df.index, dtype=object)
@@ -141,7 +147,7 @@ def df_from_csv(fname: str,
             for i in df.index:
                 mol = Chem.MolFromMol2Block(df["mol2block"][i], removeHs=False)
                 if mol is None and "molblock" in list(df.keys()):
-                    mol = Chem.MolFromMol2Block(df["mol2block"][i], removeHs=False)
+                    mol = Chem.MolFromMolBlock(df["molblock"][i], removeHs=False)
                 if mol is None and "xyz" in list(df.keys()):
                     mol = make_3d_mol(df["xyz"][i], df[smiles_key][i])
                 if mol is None:
@@ -166,7 +172,7 @@ def df_from_csv(fname: str,
                 else:
                     df.loc[i, "RDMol"] = mol
         else:
-            raise KeyError("XYZ coordinates not provided!")
+            raise KeyError(NO_GEOMETRY_MESSAGE)
     elif "xyz" not in list(df.keys()):
         df["xyz"] = ""
 

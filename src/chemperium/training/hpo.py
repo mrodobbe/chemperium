@@ -73,6 +73,8 @@ from chemperium.training.run import (
     MaskedBCELoss,
     MaskedMSELoss,
     compute_multilabel_pos_weight,
+    binary_pos_weight,
+    get_loss_function_by_task,
     train_epoch,
 )
 from chemperium.utils.wandb_logger import make_optuna_wandb_callback
@@ -98,6 +100,28 @@ def setup_logging(save_dir: str, study_name: str) -> logging.Logger:
     return logging.getLogger('chemperium.hpo')
 
 
+# Metrics that compute_metrics returns per task type: the valid values of optimize_metric.
+VALID_OPTIMIZE_METRICS = {
+    'binary': ['auc_roc', 'accuracy', 'f1', 'mcc', 'precision', 'recall', 'sensitivity', 'specificity',
+               'accuracy_opt', 'f1_opt', 'mcc_opt', 'precision_opt', 'recall_opt', 'sensitivity_opt',
+               'specificity_opt'],
+    'multiclass': ['accuracy', 'f1_macro', 'f1_weighted', 'precision_macro', 'recall_macro', 'auc_roc'],
+    'multilabel': ['f1_micro', 'f1_macro', 'f1_weighted', 'precision_micro', 'precision_macro', 'recall_micro',
+                   'recall_macro', 'exact_match', 'auc_roc_macro'],
+    'regression': ['mae', 'rmse', 'r2'],
+}
+
+
+def check_optimize_metric(task_type: str, optimize_metric: str) -> None:
+    """Raise a ValueError when ``optimize_metric`` is not computed for ``task_type``."""
+    valid = VALID_OPTIMIZE_METRICS.get(task_type)
+    if valid is not None and optimize_metric not in valid:
+        raise ValueError(
+            f"optimize_metric '{optimize_metric}' is not available for task_type '{task_type}'. "
+            f"Choose one of: {', '.join(valid)}."
+        )
+
+
 def get_default_optimize_metric(task_type: str) -> str:
     """Get the default optimization metric for a given task type."""
     defaults = {
@@ -109,66 +133,14 @@ def get_default_optimize_metric(task_type: str) -> str:
     return defaults.get(task_type, 'auc_roc')
 
 
-class ClassWeightedBCELoss(nn.Module):
-    """Binary cross-entropy loss with class weighting for imbalanced data.
-
-    Applies higher weight to positive samples to compensate for class imbalance.
-    Works with sigmoid-activated outputs (unlike BCEWithLogitsLoss).
-    """
-
-    def __init__(self, pos_weight: float):
-        """Initialize the class-weighted BCE loss.
-
-        Args:
-            pos_weight: Multiplier applied to positive samples (samples
-                with ``y_true == 1``) to compensate for class imbalance.
-        """
-        super().__init__()
-        self.pos_weight = pos_weight
-
-    def forward(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
-        """Compute the weighted binary cross-entropy.
-
-        Args:
-            y_pred: Predicted probabilities (sigmoid output), shape
-                ``(batch, ...)``.
-            y_true: Ground-truth binary labels with the same shape as
-                ``y_pred``.
-
-        Returns:
-            Scalar loss tensor.
-        """
-        weights = torch.where(y_true == 1, self.pos_weight, 1.0)
-        return F.binary_cross_entropy(y_pred, y_true, weight=weights)
-
-
 def get_loss_function(task_type: str,
                       pos_weight: Union[float, torch.Tensor, None] = None,
                       masked: bool = False) -> nn.Module:
-    """Get the appropriate loss function for the task type.
+    """Loss function for the task type: the same one that training uses.
 
-    Args:
-        task_type: One of 'binary', 'multiclass', 'multilabel', 'regression'.
-        pos_weight: Class weight for positive samples. Scalar for binary,
-            tensor of shape (n_labels,) for multilabel.
-        masked: Whether to use masked loss for handling NaN values.
+    See :func:`chemperium.training.run.get_loss_function_by_task`.
     """
-    if task_type == 'binary':
-        if masked:
-            return MaskedBCELoss()
-        if pos_weight is not None:
-            return ClassWeightedBCELoss(pos_weight)
-        return nn.BCELoss()
-    elif task_type == 'multiclass':
-        return nn.CrossEntropyLoss()
-    elif task_type == 'multilabel':
-        if isinstance(pos_weight, torch.Tensor):
-            return nn.BCEWithLogitsLoss(pos_weight=pos_weight)
-        return nn.BCEWithLogitsLoss()
-    elif task_type == 'regression':
-        return MaskedMSELoss() if masked else nn.MSELoss()
-    else:
-        raise ValueError(f"Unknown task type: {task_type}")
+    return get_loss_function_by_task(task_type, masked, pos_weight=pos_weight)
 
 
 def get_output_activation(task_type: str) -> str:
@@ -688,9 +660,7 @@ def train_single_fold_mpnn(
     # Loss function (with class weighting for imbalanced data)
     loss_pos_weight: Union[float, torch.Tensor, None] = None
     if task_type == 'binary':
-        n_pos = float(train_y.sum())
-        n_neg = float(len(train_y) - n_pos)
-        loss_pos_weight = n_neg / max(n_pos, 1.0)
+        loss_pos_weight = binary_pos_weight(train_y)
     elif task_type == 'multilabel' and not getattr(inp, 'no_class_weight', False):
         loss_pos_weight = compute_multilabel_pos_weight(train_y).to(device)
     masked = getattr(inp, 'masked', False)
@@ -705,13 +675,15 @@ def train_single_fold_mpnn(
     epochs_trained = 0
 
     diverged = False
+    step_count = 0
     for epoch in range(max_epochs):
         epochs_trained = epoch + 1
 
         # Training
         model.train()
-        train_loss, _ = train_epoch(
+        train_loss, batch_count = train_epoch(
             model, train_loader, optimizer, criterion, device, is_mpnn=True,
+            task_type=task_type,
             mono=getattr(inp, 'monotonic', False),
             mono_weight=hyperparams.get('monotonic_weight', getattr(inp, 'monotonic_weight', 1.0)),
             masked=getattr(inp, 'masked', False),
@@ -754,7 +726,11 @@ def train_single_fold_mpnn(
             best_metrics = metrics.copy()
             best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
 
-        scheduler.step()
+        # Learning-rate decay as in training: once every decay_steps batches
+        step_count += batch_count
+        if step_count >= getattr(inp, 'decay_steps', 10000):
+            scheduler.step()
+            step_count = 0
 
         if early_stopping(val_loss, model):
             break
@@ -804,6 +780,7 @@ def train_single_fold_ffn(
         no_class_weight: bool = False,
         masked: bool = False,
         monotonic: bool = False,
+        decay_steps: Optional[int] = None,
 ) -> Tuple[Dict[str, float], np.ndarray, np.ndarray]:
     """Train and evaluate a single fold for FFN (fingerprint) models."""
     logger = logging.getLogger('chemperium.hpo')
@@ -862,9 +839,7 @@ def train_single_fold_ffn(
     # Loss function (with class weighting for imbalanced data)
     loss_pos_weight: Union[float, torch.Tensor, None] = None
     if task_type == 'binary':
-        n_pos = float(train_y.sum())
-        n_neg = float(len(train_y) - n_pos)
-        loss_pos_weight = n_neg / max(n_pos, 1.0)
+        loss_pos_weight = binary_pos_weight(train_y)
     elif task_type == 'multilabel' and not no_class_weight:
         loss_pos_weight = compute_multilabel_pos_weight(train_y).to(device)
     criterion = get_loss_function(task_type, pos_weight=loss_pos_weight, masked=masked)
@@ -876,10 +851,11 @@ def train_single_fold_ffn(
     best_metrics = None
     best_state = None
 
+    step_count = 0
     for epoch in range(max_epochs):
         # Training
         model.train()
-        train_loss, _ = train_epoch(
+        train_loss, batch_count = train_epoch(
             model, train_loader, optimizer, criterion, device, is_mpnn=False,
             task_type=task_type,
             mono=monotonic,
@@ -905,7 +881,14 @@ def train_single_fold_ffn(
             best_metrics = metrics.copy()
             best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
 
-        scheduler.step()
+        if decay_steps is None:
+            scheduler.step()  # embedding models: training decays the learning rate every epoch
+        else:
+            # Learning-rate decay as in training: once every decay_steps batches
+            step_count += batch_count
+            if step_count >= decay_steps:
+                scheduler.step()
+                step_count = 0
 
         if early_stopping(val_loss, model):
             break
@@ -1047,6 +1030,7 @@ def create_objective(
                     optimize_metric=optimize_metric,
                     num_classes=num_classes,
                     no_class_weight=getattr(inp, 'no_class_weight', False),
+                    decay_steps=None if is_embedding else getattr(inp, 'decay_steps', 10000),
                     masked=getattr(inp, 'masked', False),
                     monotonic=getattr(inp, 'monotonic', False),
                 )
@@ -1631,6 +1615,7 @@ def run_optimization(inp: Any) -> optuna.Study:
     n_jobs = inp.n_jobs
     resume = inp.resume_study
     optimize_metric = inp.optimize_metric or get_default_optimize_metric(task_type)
+    check_optimize_metric(task_type, optimize_metric)
     num_classes = inp.num_classes
 
     # Setup

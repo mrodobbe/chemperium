@@ -145,7 +145,8 @@ class MACCS:
             >>> fp = maccs.make_fingerprint()
         """
 
-        return np.array(MACCSkeys.GenMACCSKeys(self.molecule))
+        # Standard MACCS keys: on the molecule without explicit hydrogen atoms
+        return np.array(MACCSkeys.GenMACCSKeys(Chem.RemoveHs(self.molecule)))
 
 
 class Morgan:
@@ -176,7 +177,8 @@ class Morgan:
             >>> fp = morgan.make_fingerprint()
         """
         fpgen = rdFingerprintGenerator.GetMorganGenerator(radius=self.radius, includeChirality=True, fpSize=self.bits)
-        fp = fpgen.GetFingerprint(self.molecule)
+        # Standard ECFP: on the molecule without explicit hydrogen atoms
+        fp = fpgen.GetFingerprint(Chem.RemoveHs(self.molecule))
         fp = np.array(fp)
         return fp
 

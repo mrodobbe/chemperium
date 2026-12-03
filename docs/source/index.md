@@ -18,10 +18,24 @@ fingerprints, and ensembles of either. Hyperparameter optimisation runs through 
 :maxdepth: 2
 :caption: User guide
 
+concepts
 installation
 quickstart
+data
+models
 training
 prediction
+transfer
+hpo
+text
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Settings
+
+options
+losses
 cli
 ```
 

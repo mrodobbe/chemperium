@@ -627,7 +627,7 @@ def load_models(inp: Union[InputArguments, TestInputArguments]) -> Tuple[List[nn
         for key in ['property', 'include_3d', 'simple_features', 'mean_readout',
                     'mfd', 'rdf', 'cutoff', 'max_bond_pairs', 'ensemble', 'fingerprint', 'masked',
                     'activation', 'hidden_activation', 'message_activation',
-                    'monotonic', 'monotonic_weight',
+                    'monotonic', 'monotonic_weight', 'task_type', 'num_classes', 'scaler',
                     'ff_3d', 'distances', 'angles', 'dihedrals', 'radicals', 'carbenium']:
             if key in config['input_args'] and hasattr(inp, key):
                 setattr(inp, key, config['input_args'][key])

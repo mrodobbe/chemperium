@@ -411,6 +411,7 @@ class MPNN(nn.Module):
         self.activation = activation
         self.dropout_rate = dropout
         self.batch_normalization = batch_normalization
+        self.l2_weight = l2_value
         
         # Message passing layers
         self.message_passing = MessagePassing(
@@ -516,6 +517,16 @@ class MPNN(nn.Module):
         elif self.activation == "softmax":
             x = F.softmax(x, dim=-1)
         return x
+
+    def get_l2_loss(self) -> torch.Tensor:
+        """L2 penalty added to the training loss: ``l2_value`` times the sum of all squared parameters.
+
+        The same definition as in :class:`chemperium.model.ffn.NeuralNetwork`. Zero when ``l2_value`` is 0.
+        """
+        if not self.l2_weight:
+            return torch.zeros((), device=next(self.parameters()).device)
+        l2_loss = sum(torch.sum(param ** 2) for param in self.parameters())
+        return self.l2_weight * l2_loss
 
     def forward(self, atom_features: torch.Tensor, bond_features: torch.Tensor,
                 bond_pairs: torch.Tensor, xyz: torch.Tensor,

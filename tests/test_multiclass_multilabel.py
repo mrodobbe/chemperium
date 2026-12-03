@@ -51,9 +51,12 @@ class TestGetLossFunctionByTask:
         assert isinstance(loss_fn, nn.CrossEntropyLoss)
 
     def test_multilabel_loss(self):
-        """Test multilabel classification returns BCEWithLogitsLoss."""
+        """Multilabel loss equals BCEWithLogitsLoss when no label is missing."""
         loss_fn = get_loss_function_by_task('multilabel', masked=False)
-        assert isinstance(loss_fn, nn.BCEWithLogitsLoss)
+        torch.manual_seed(0)
+        y_pred = torch.randn(6, 3)
+        y_true = torch.randint(0, 2, (6, 3)).float()
+        assert torch.allclose(loss_fn(y_pred, y_true), nn.BCEWithLogitsLoss()(y_pred, y_true))
 
     def test_regression_loss(self):
         """Test regression returns MSELoss."""

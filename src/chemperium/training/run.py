@@ -299,7 +299,8 @@ class ClassWeightedBCELoss(nn.Module):
     """Binary cross-entropy loss with class weighting for imbalanced data.
 
     Applies higher weight to positive samples to compensate for class imbalance.
-    Works with sigmoid-activated outputs (unlike BCEWithLogitsLoss).
+    Works with sigmoid-activated outputs (unlike BCEWithLogitsLoss). Missing labels
+    (NaN) are left out of the loss.
     """
 
     def __init__(self, pos_weight: float):
@@ -322,8 +323,46 @@ class ClassWeightedBCELoss(nn.Module):
         Returns:
             Scalar loss tensor.
         """
+        mask = ~torch.isnan(y_true)
+        if not mask.any():
+            return torch.zeros((), device=y_pred.device, dtype=y_pred.dtype, requires_grad=True)
+        y_true = y_true[mask]
+        y_pred = y_pred[mask]
         weights = torch.where(y_true == 1, self.pos_weight, 1.0)
         return F.binary_cross_entropy(y_pred, y_true, weight=weights)
+
+
+class MaskedBCEWithLogitsLoss(nn.Module):
+    """Multilabel binary cross-entropy on logits that leaves missing labels (NaN) out.
+
+    Equal to ``nn.BCEWithLogitsLoss`` (mean over all labels) when no label is missing.
+    """
+
+    def __init__(self, pos_weight: Optional[torch.Tensor] = None):
+        """Initialize the loss.
+
+        Args:
+            pos_weight: Optional weight of the positive class per label, shape ``(n_labels,)``.
+        """
+        super().__init__()
+        self.pos_weight = pos_weight
+
+    def forward(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
+        """Compute the mean loss over the labels that are not NaN.
+
+        Args:
+            y_pred: Logits, shape ``(batch, n_labels)``.
+            y_true: Labels (0, 1 or NaN) with the same shape.
+
+        Returns:
+            Scalar loss tensor (zero if every label in the batch is missing).
+        """
+        mask = ~torch.isnan(y_true)
+        if not mask.any():
+            return torch.zeros((), device=y_pred.device, dtype=y_pred.dtype, requires_grad=True)
+        target = torch.where(mask, y_true, torch.zeros_like(y_true))
+        loss = F.binary_cross_entropy_with_logits(y_pred, target, pos_weight=self.pos_weight, reduction="none")
+        return loss[mask].mean()
 
 
 def compute_multilabel_pos_weight(
@@ -375,13 +414,19 @@ def get_loss_function_by_task(task_type: str, masked: bool = False,
     elif task_type == 'multiclass':
         return nn.CrossEntropyLoss()
     elif task_type == 'multilabel':
-        if isinstance(pos_weight, torch.Tensor):
-            return nn.BCEWithLogitsLoss(pos_weight=pos_weight)
-        return nn.BCEWithLogitsLoss()
+        return MaskedBCEWithLogitsLoss(pos_weight if isinstance(pos_weight, torch.Tensor) else None)
     elif task_type == 'regression':
         return MaskedMSELoss() if masked else nn.MSELoss()
     else:
         raise ValueError(f"Unknown task type: {task_type}")
+
+
+def binary_pos_weight(y: np.ndarray) -> float:
+    """Weight of the positive class for a binary task: negatives / positives, ignoring NaN labels."""
+    y = np.asarray(y, dtype=float)
+    n_pos = float(np.nansum(y))
+    n_neg = float(np.sum(~np.isnan(y))) - n_pos
+    return n_neg / max(n_pos, 1.0)
 
 
 def get_output_activation_by_task(task_type: str) -> str:
@@ -523,7 +568,7 @@ def train_epoch(model: nn.Module, train_loader: DataLoader, optimizer: optim.Opt
                 criterion: nn.Module, device: torch.device, is_mpnn: bool = True,
                 task_type: str = 'regression',
                 mono: bool = False, mono_weight: float = 1.0,
-                masked: bool = False) -> Tuple[float, int]:
+                masked: bool = False, clip_value: float = 0.1) -> Tuple[float, int]:
     """
     Train model for one epoch.
 
@@ -535,6 +580,7 @@ def train_epoch(model: nn.Module, train_loader: DataLoader, optimizer: optim.Opt
         device: Torch device (CPU/GPU).
         is_mpnn (bool): Whether model is MPNN (True) or FFN (False).
         task_type (str): Task type ('regression', 'binary', 'multiclass', 'multilabel').
+        clip_value (float): Gradients are clipped to [-clip_value, clip_value].
 
     Returns:
         Tuple[float, int]: Average loss and batch count.
@@ -598,7 +644,7 @@ def train_epoch(model: nn.Module, train_loader: DataLoader, optimizer: optim.Opt
 
         # Skip update if loss is non-finite — NaN grads survive clip_grad_value_
         # and would otherwise poison the weights permanently.
-        if not nan_safe_optimizer_step(loss, optimizer, model, clip_value=0.1):
+        if not nan_safe_optimizer_step(loss, optimizer, model, clip_value=clip_value):
             logger.warning(f"Skipping non-finite loss at batch {batch_idx}")
             continue
 
@@ -708,7 +754,6 @@ def run_model(dl: ChemperiumDataLoader, train_indices: np.ndarray, validation_in
     """
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    print("295", torch.cuda.is_available(), device)
     
     # Prepare data
 
@@ -825,7 +870,6 @@ def run_model(dl: ChemperiumDataLoader, train_indices: np.ndarray, validation_in
                 bias=inp.bias
             )
 
-    print("407", torch.cuda.is_available(), device)
     try:    
         model = model.to(device)
     except RuntimeError:
@@ -838,9 +882,7 @@ def run_model(dl: ChemperiumDataLoader, train_indices: np.ndarray, validation_in
     # Setup loss function based on task type (with class weighting for imbalanced data)
     loss_pos_weight: Union[float, torch.Tensor, None] = None
     if task_type == 'binary':
-        n_pos = float(train_y.sum())
-        n_neg = float(len(train_y) - n_pos)
-        loss_pos_weight = n_neg / max(n_pos, 1.0)
+        loss_pos_weight = binary_pos_weight(train_y)
     elif task_type == 'multilabel' and not getattr(inp, 'no_class_weight', False):
         loss_pos_weight = compute_multilabel_pos_weight(train_y).to(device)
     criterion = get_loss_function_by_task(task_type, inp.masked, pos_weight=loss_pos_weight)
@@ -861,7 +903,8 @@ def run_model(dl: ChemperiumDataLoader, train_indices: np.ndarray, validation_in
     n_train_batches = len(train_loader)
     for epoch in range(inp.max_epochs):
         train_loss, batch_count = train_epoch(model, train_loader, optimizer, criterion, device, is_mpnn, task_type,
-                                              mono=mono, mono_weight=mono_weight, masked=masked)
+                                              mono=mono, mono_weight=mono_weight, masked=masked,
+                                              clip_value=getattr(inp, 'clipvalue', 0.1))
         val_loss = validate_epoch(model, val_loader, criterion, device, is_mpnn, task_type,
                                   mono=mono, mono_weight=mono_weight, masked=masked)
 

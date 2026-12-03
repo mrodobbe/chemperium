@@ -352,6 +352,11 @@ class DataLoader:
             else:
                 out = self.df[self.inp.property].to_numpy()
 
+        if self.inp.scaler is True and getattr(self.inp, "task_type", None) == "multiclass":
+            # Class indices are labels, not quantities: scaling them to [0, 1] would merge the classes.
+            logger.info("Multiclass task: target scaling is switched off")
+            self.inp.scaler = False
+
         if self.inp.scaler is True:
             self.scaler = self.get_scaler()
             self.scaler.fit(out)

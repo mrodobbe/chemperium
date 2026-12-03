@@ -58,8 +58,9 @@ def test(smiles: List[str],
     setattr(inputs, "property", prop)
     setattr(inputs, "save_dir", save_dir)
 
-    df = read_csv(inputs, smiles=smiles, xyz_list=xyz)
+    # The model configuration says whether the model is 2D or 3D, so load it before reading the molecules
     models, scaler = load_models(inputs)
+    df = read_csv(inputs, smiles=smiles, xyz_list=xyz)
     dl_test = DataLoader(input_pars=inputs, transfer=False, test=True, df=df)
     dl_test.scaler = scaler
     res = test_external_dataset(models, scaler, inputs, dl_test, return_results=return_results)

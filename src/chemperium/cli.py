@@ -126,6 +126,9 @@ def test_cli():
     print(f"Loading models from: {inp.save_dir}")
     print(f"Test file: {inp.test_file}")
 
+    # The model configuration says whether the model is 2D or 3D and which fingerprint it uses,
+    # so load it before reading the molecules
+    models, scaler = load_models(inp)
     if inp.fingerprint is not None and inp.include_3d:
         # Fingerprints from a geometry (RDF, GauL-HDAD): a table with headers, read as at training time
         df = df_from_csv(inp.test_file, inp.include_3d, inp.ff_3d, inp.smiles_column)
@@ -134,7 +137,6 @@ def test_cli():
         df = pd.read_csv(inp.test_file)
     else:
         df = read_csv(inp)
-    models, scaler = load_models(inp)
     dl_test = DataLoader(input_pars=inp, transfer=False, test=True, df=df)
     dl_test.scaler = scaler
 
