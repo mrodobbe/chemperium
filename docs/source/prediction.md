@@ -152,7 +152,7 @@ chemperium can also train a neural network on these vectors itself; see {doc}`tr
 ## Trained models
 
 chemperium does not ship trained models. They are published in separate packages that depend on chemperium, such
-as [chemperium-biodeg](https://github.com/mrodobbe/chemperium-biodeg) for OECD 301D ready biodegradability.
+as {doc}`chemperium-biodeg <biodeg/index>` for OECD 301D ready biodegradability.
 
 {class}`~chemperium.Thermo` (gas-phase thermochemistry: enthalpy, entropy, heat capacity, Gibbs energy, NASA
 polynomials) and {class}`~chemperium.Liquid` (boiling point, critical properties, logP, logS) are wrappers that

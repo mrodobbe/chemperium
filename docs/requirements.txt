@@ -9,3 +9,5 @@ sphinx-autodoc-typehints==2.3.0
 sphinx-copybutton==0.5.2
 sphinx-design==0.6.1
 sphinxcontrib-googleanalytics==0.6
+# documented in docs/source/biodeg; its chemperium dependency is replaced by this checkout afterwards
+chemperium-biodeg==0.1.1

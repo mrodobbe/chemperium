@@ -41,6 +41,13 @@ cli
 
 ```{toctree}
 :maxdepth: 2
+:caption: Trained models
+
+biodeg/index
+```
+
+```{toctree}
+:maxdepth: 2
 :caption: Reference
 
 api
